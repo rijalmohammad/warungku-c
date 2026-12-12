@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: warungku
+      POSTGRES_PASSWORD: warungku
+      POSTGRES_DB: warungku
+    ports:
+      - '5432:5432'
+    volumes:
+      - warungku-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U warungku -d warungku']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://warungku:warungku@db:5432/warungku?schema=public
+      PORT: 3000
+      PRODUCT: p2-kafe-dinein
+    ports:
+      - '3000:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  warungku-db:

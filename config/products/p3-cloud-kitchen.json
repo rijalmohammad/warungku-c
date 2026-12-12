@@ -1,0 +1,23 @@
+{
+  "product": "P3 Cloud Kitchen",
+  "features": {
+    "menuCategories": true,
+    "itemOptions": true,
+    "channels": ["TAKEAWAY", "DELIVERY"],
+    "tableManagement": false,
+    "qrSelfOrder": false,
+    "kitchenDisplay": true,
+    "paymentMethods": ["CASH", "QRIS", "BANK_TRANSFER"],
+    "paymentTiming": "PAY_NOW",
+    "loyaltyPoints": true,
+    "csvExport": true,
+    "language": "en"
+  },
+  "outlet": {
+    "name": "Dapur Nusantara",
+    "address": "Jl. Gatot Subroto No. 21, Surabaya",
+    "phone": "0318880123",
+    "qrisImage": "/uploads/qris.png",
+    "bankAccount": "BCA 9876543210"
+  }
+}

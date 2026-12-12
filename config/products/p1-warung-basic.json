@@ -1,0 +1,21 @@
+{
+  "product": "P1 Warung Basic",
+  "features": {
+    "menuCategories": false,
+    "itemOptions": false,
+    "channels": ["TAKEAWAY"],
+    "tableManagement": false,
+    "qrSelfOrder": false,
+    "kitchenDisplay": false,
+    "paymentMethods": ["CASH"],
+    "paymentTiming": "PAY_NOW",
+    "loyaltyPoints": false,
+    "csvExport": false,
+    "language": "id"
+  },
+  "outlet": {
+    "name": "Warung Bu Rina",
+    "address": "Jl. Melati No. 8, Bandung",
+    "phone": "081234567890"
+  }
+}

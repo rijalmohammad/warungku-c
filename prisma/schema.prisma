@@ -1,0 +1,129 @@
+// Skema domain inti WarungKu (Fase 1).
+// Kelas domain opsional (DiningTable, DeliveryInfo, Customer, PointEntry,
+// Category, OptionGroup, OptionChoice) ditambahkan pada fase fiturnya.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Channel {
+  DINE_IN
+  TAKEAWAY
+  DELIVERY
+}
+
+enum OrderStatus {
+  NEW
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  QRIS
+  BANK_TRANSFER
+}
+
+enum Role {
+  OWNER
+  CASHIER
+  KITCHEN
+}
+
+/// Identitas outlet yang dilayani oleh satu deployment (single-tenant).
+model Outlet {
+  id          Int      @id @default(autoincrement())
+  name        String
+  address     String?
+  phone       String?
+  qrisImage   String?
+  bankAccount String?
+  currency    String   @default("IDR")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// Staf outlet beserta perannya (RBAC).
+model Staff {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  roles        Role[]
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+/// Item menu yang dapat dijual. Harga dalam Rupiah (bilangan bulat).
+model MenuItem {
+  id          Int         @id @default(autoincrement())
+  name        String
+  price       Int
+  description String?
+  photoUrl    String?
+  soldOut     Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  orderItems  OrderItem[]
+
+  @@index([soldOut])
+}
+
+/// Pesanan pelanggan. `code` adalah kode pendek harian (mis. "A-023").
+model Order {
+  id           Int         @id @default(autoincrement())
+  code         String
+  channel      Channel
+  status       OrderStatus @default(NEW)
+  customerName String?
+  cancelReason String?
+  total        Int         @default(0)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  items        OrderItem[]
+  payments     Payment[]
+
+  @@index([code])
+  @@index([status])
+  @@index([channel])
+  @@index([createdAt])
+}
+
+/// Baris item pada pesanan; harga satuan disalin saat pesanan dibuat.
+model OrderItem {
+  id         Int      @id @default(autoincrement())
+  orderId    Int
+  menuItemId Int
+  quantity   Int
+  unitPrice  Int
+  note       String?
+  createdAt  DateTime @default(now())
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@index([menuItemId])
+}
+
+/// Pembayaran pesanan. Satu pesanan dapat memiliki lebih dari satu pembayaran.
+model Payment {
+  id           Int           @id @default(autoincrement())
+  orderId      Int
+  method       PaymentMethod
+  amount       Int
+  cashReceived Int?
+  senderName   String?
+  paidAt       DateTime      @default(now())
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([paidAt])
+}

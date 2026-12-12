@@ -1,0 +1,23 @@
+{
+  "product": "P2 Kafe Dine-in",
+  "features": {
+    "menuCategories": true,
+    "itemOptions": true,
+    "channels": ["DINE_IN", "TAKEAWAY"],
+    "tableManagement": true,
+    "qrSelfOrder": true,
+    "kitchenDisplay": true,
+    "paymentMethods": ["CASH", "QRIS"],
+    "paymentTiming": "PAY_LATER",
+    "loyaltyPoints": true,
+    "csvExport": false,
+    "language": "id"
+  },
+  "outlet": {
+    "name": "Kafe Bahagia",
+    "address": "Jl. Merdeka No. 10, Jakarta",
+    "phone": "0215550123",
+    "qrisImage": "/uploads/qris.png",
+    "bankAccount": "BCA 1234567890"
+  }
+}
