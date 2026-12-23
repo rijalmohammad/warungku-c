@@ -50,6 +50,9 @@ jobs:
       - name: Apply migrations to PostgreSQL
         run: npx prisma migrate deploy
 
+      - name: Seed demo data
+        run: npm run prisma:seed
+
       - name: Typecheck
         run: npm run typecheck
 

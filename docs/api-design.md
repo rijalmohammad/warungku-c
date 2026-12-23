@@ -7,7 +7,8 @@ Dokumen ini mendefinisikan kontrak REST API untuk lini produk WarungKu. Semua en
 * **Base URL:** `/api`
 * **Format Request/Response:** `application/json`
 * **Autentikasi:** 
-  * Sebagian besar endpoint (kecuali `/api/auth/login` dan `/api/public/*`) memerlukan sesi staf yang valid (dikirim melalui cookie sesi atau token HTTP Header).
+  * Sebagian besar endpoint (kecuali `/api/auth/login` dan `/api/public/*`) memerlukan sesi staf yang valid. Token sesi berlaku 12 jam dan dikirim melalui header `Authorization: Bearer <token>`.
+  * `POST /api/auth/login` mengembalikan `token` beserta profil staf (tanpa `passwordHash`). Kata sandi disimpan sebagai hash bcrypt.
   * **Kontrol Akses Berbasis Peran (RBAC):** Setiap endpoint membatasi akses berdasarkan peran (`OWNER`, `CASHIER`, `KITCHEN`) dan konfigurasi fitur aktif (`FR-CFG-02`, `FR-USR-02`). Jika fitur dinonaktifkan atau peran tidak sesuai, API mengembalikan status `404 Not Found` atau `403 Forbidden`.
 * **Format Error Standar:**
   ```json
@@ -106,6 +107,13 @@ Dokumen ini mendefinisikan kontrak REST API untuk lini produk WarungKu. Semua en
     "soldOut": true
   }
   ```
+* **Catatan:** Field yang dikirim Kasir selain `soldOut` ditolak dengan `403 FORBIDDEN`. Field `description`/`photoUrl` dapat diisi `null` untuk mengosongkan.
+
+#### `DELETE /api/menu-items/{id}`
+* **Deskripsi:** Menghapus item menu (`FR-MENU-01`).
+* **Akses:** Pemilik (`OWNER`)
+* **Response (`204 No Content`):** Tanpa body.
+* **Error:** `404 MENU_ITEM_NOT_FOUND` bila item tidak ada; `409 MENU_ITEM_IN_USE` bila item sudah dipakai pada pesanan.
 
 #### `GET, POST /api/categories` *(Fitur: Kategori Menu)*
 * **Deskripsi:** Melihat atau membuat kategori menu (`FR-MENU-03`).

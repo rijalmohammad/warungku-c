@@ -17,6 +17,6 @@
     "sourceMap": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "config/**/*.ts", "tests/**/*.ts", "vitest.config.ts"],
+  "include": ["src/**/*.ts", "config/**/*.ts", "tests/**/*.ts", "prisma/seed.ts", "vitest.config.ts"],
   "exclude": ["node_modules", "dist", "frontend"]
 }

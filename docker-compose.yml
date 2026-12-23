@@ -23,6 +23,8 @@ services:
       DATABASE_URL: postgresql://warungku:warungku@db:5432/warungku?schema=public
       PORT: 3000
       PRODUCT: p2-kafe-dinein
+      SESSION_SECRET: dev-session-secret-ganti-di-production
+      SEED_DB: 'true'
     ports:
       - '3000:3000'
     depends_on:

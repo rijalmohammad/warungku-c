@@ -1,11 +1,45 @@
 import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { ProductConfig } from '../config/types.js';
+import { createAuthRoutes } from './core/auth/auth.routes.js';
+import { AuthService } from './core/auth/auth.service.js';
+import { PrismaStaffRepository } from './core/auth/prisma-staff.repository.js';
+import type { StaffRepository } from './core/auth/staff.repository.js';
+import { PrismaMenuItemRepository } from './core/menu/prisma-menu.repository.js';
+import type { MenuItemRepository } from './core/menu/menu.repository.js';
+import { createMenuRoutes } from './core/menu/menu.routes.js';
+import { MenuService } from './core/menu/menu.service.js';
+import { HttpError } from './lib/http-error.js';
+import { createAuthenticate } from './middleware/authenticate.js';
+
+export interface AppRepositories {
+  staff: StaffRepository;
+  menuItems: MenuItemRepository;
+}
 
 export interface AppOptions {
   config: ProductConfig;
   /** Waktu aplikasi mulai berjalan (untuk endpoint health). */
   startedAt?: Date;
+  /** Repositori kustom (dipakai pengujian); default memakai Prisma. */
+  repositories?: Partial<AppRepositories>;
+  /**
+   * Origin frontend yang diizinkan mengakses API (CORS).
+   * `'*'` mencerminkan origin peminta. Default dibaca dari env `CORS_ORIGINS`.
+   */
+  allowedOrigins?: string[] | '*';
+}
+
+function parseAllowedOrigins(raw: string | undefined): string[] | '*' {
+  const value = raw?.trim();
+  if (!value || value === '*') {
+    return '*';
+  }
+  const origins = value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  return origins.length > 0 ? origins : '*';
 }
 
 function isoOrNow(startedAt: Date): number {
@@ -16,11 +50,22 @@ function isoOrNow(startedAt: Date): number {
  * Membangun aplikasi Express berdasarkan konfigurasi produk aktif.
  * Modul fitur opsional akan didaftarkan di sini pada fase berikutnya.
  */
-export function createApp({ config, startedAt = new Date() }: AppOptions): Express {
+export function createApp({
+  config,
+  startedAt = new Date(),
+  repositories,
+  allowedOrigins,
+}: AppOptions): Express {
   const app = express();
+  const staffRepository = repositories?.staff ?? new PrismaStaffRepository();
+  const menuItemRepository = repositories?.menuItems ?? new PrismaMenuItemRepository();
+  const authService = new AuthService(staffRepository);
+  const menuService = new MenuService(menuItemRepository);
+  const authenticate = createAuthenticate();
+  const corsOrigins = allowedOrigins ?? parseAllowedOrigins(process.env.CORS_ORIGINS);
 
   app.disable('x-powered-by');
-  app.use(cors());
+  app.use(cors({ origin: corsOrigins === '*' ? true : corsOrigins }));
   app.use(express.json());
 
   app.get('/health', (_req: Request, res: Response) => {
@@ -31,9 +76,15 @@ export function createApp({ config, startedAt = new Date() }: AppOptions): Expre
     });
   });
 
-  app.get('/api/config', (_req: Request, res: Response) => {
+  // Autentikasi staf (publik).
+  app.use('/api/auth', createAuthRoutes(authService));
+
+  // Seluruh endpoint selain /health dan /api/auth/login membutuhkan sesi staf.
+  app.get('/api/config', authenticate, (_req: Request, res: Response) => {
     res.json(config);
   });
+
+  app.use('/api/menu-items', createMenuRoutes(menuService, authenticate));
 
   app.use((req: Request, res: Response) => {
     res.status(404).json({
@@ -50,6 +101,19 @@ export function createApp({ config, startedAt = new Date() }: AppOptions): Expre
       });
       return;
     }
+
+    if (error instanceof HttpError) {
+      const payload: { error: string; message: string; details?: unknown } = {
+        error: error.code,
+        message: error.message,
+      };
+      if (error.details !== undefined) {
+        payload.details = error.details;
+      }
+      res.status(error.status).json(payload);
+      return;
+    }
+
     console.error('[WarungKu] Kesalahan tidak tertangani:', error);
     res.status(500).json({
       error: 'INTERNAL_ERROR',
