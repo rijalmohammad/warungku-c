@@ -6,6 +6,8 @@ import { createApp } from '../../src/app.js';
 import { InMemoryStaffRepository } from '../../src/core/auth/in-memory-staff.repository.js';
 import type { StaffRecord } from '../../src/core/auth/staff.repository.js';
 import { InMemoryMenuItemRepository, type MenuItemSeed } from '../../src/core/menu/in-memory-menu.repository.js';
+import { InMemoryOrderRepository } from '../../src/core/order/in-memory-order.repository.js';
+import { OrderEventBus } from '../../src/core/order/order.events.js';
 
 export const TEST_PASSWORD = 'rahasia123';
 /** Hash bcrypt biaya rendah khusus pengujian agar test cepat. */
@@ -71,24 +73,36 @@ export interface TestContext {
   app: Express;
   staffRepository: InMemoryStaffRepository;
   menuRepository: InMemoryMenuItemRepository;
+  orderRepository: InMemoryOrderRepository;
+  orderEvents: OrderEventBus;
 }
 
 export interface TestContextOptions {
+  product?: string;
   staff?: StaffRecord[];
   menuSeeds?: MenuItemSeed[];
   allowedOrigins?: string[] | '*';
+  /** Jam yang dapat diatur untuk menguji reset kode harian. */
+  now?: () => Date;
 }
 
 export function createTestContext(options: TestContextOptions = {}): TestContext {
-  const { config } = loadConfig('p2-kafe-dinein');
+  const { config } = loadConfig(options.product ?? 'p2-kafe-dinein');
   const staffRepository = new InMemoryStaffRepository(options.staff ?? createStaffFixtures());
   const menuRepository = new InMemoryMenuItemRepository(options.menuSeeds ?? createMenuSeeds());
+  const orderRepository = new InMemoryOrderRepository(options.now);
+  const orderEvents = new OrderEventBus();
   const app = createApp({
     config,
-    repositories: { staff: staffRepository, menuItems: menuRepository },
+    repositories: {
+      staff: staffRepository,
+      menuItems: menuRepository,
+      orders: orderRepository,
+    },
+    orderEvents,
     ...(options.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
   });
-  return { app, staffRepository, menuRepository };
+  return { app, staffRepository, menuRepository, orderRepository, orderEvents };
 }
 
 export async function loginAs(

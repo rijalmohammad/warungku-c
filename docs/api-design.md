@@ -127,22 +127,34 @@ Dokumen ini mendefinisikan kontrak REST API untuk lini produk WarungKu. Semua en
 
 ### 2.3 Pemesanan & Operasional (Inti, Meja, Dapur)
 
-#### `GET, POST /api/orders`
-* **Deskripsi:** 
-  * `GET`: Melihat daftar pesanan (dapat difilter berdasarkan status atau tanggal).
-  * `POST`: Membuat pesanan baru dari sisi kasir (`FR-ORD-01` s.d. `FR-ORD-07`).
-* **Akses:** Kasir / Pemilik
+#### `GET /api/orders`
+* **Deskripsi:** Melihat daftar pesanan, diurutkan dari yang terbaru (`createdAt` lalu `id` menurun).
+* **Akses:** `OWNER`, `CASHIER`
+* **Query (opsional):**
+  * `status` — salah satu `NEW`, `PREPARING`, `READY`, `COMPLETED`, `CANCELLED`.
+  * `date` — tanggal kalender UTC berformat `YYYY-MM-DD`.
+* **Response (`200 OK`):** Array objek pesanan lengkap (lihat contoh respons `POST` di bawah).
+* **Error:** `400 VALIDATION_ERROR` bila query tidak valid (termasuk parameter ganda).
+
+#### `POST /api/orders`
+* **Deskripsi:** Membuat pesanan baru dari sisi kasir. Kanal harus termasuk `features.channels` pada konfigurasi produk aktif (`FR-ORD-01`). Total **selalu dihitung server** dari harga katalog saat pesanan dibuat; klien tidak boleh mengirim harga/total (`NFR-08`). Kode pesanan pendek dibuat otomatis dan berurutan per hari UTC lalu reset esok harinya, mis. `A-001`, `A-002`, `A-023` (`FR-ORD-02`). Item menu yang `soldOut` ditolak (`FR-MENU-02`).
+* **Akses:** `OWNER`, `CASHIER`
 * **Request Body (Contoh - Pesanan Bawa Pulang):**
   ```json
   {
     "channel": "TAKEAWAY",
     "customerName": "Budi",
     "items": [
-      { "menuItemId": 12, "quantity": 2, "note": "tanpa bawang", "optionChoiceIds": [31] },
+      { "menuItemId": 12, "quantity": 2, "note": "tanpa bawang" },
       { "menuItemId": 5, "quantity": 1 }
     ]
   }
   ```
+  * `channel` wajib salah satu `DINE_IN`, `TAKEAWAY`, `DELIVERY` dan harus aktif pada produk.
+  * `customerName` dan `note` opsional (`string` atau `null`); spasi saja dinormalisasi menjadi `null`.
+  * `quantity` wajib bilangan bulat `>= 1`.
+  * `optionChoiceIds` belum didukung sampai modul opsi item (Fase 7); boleh dihilangkan atau berisi array kosong `[]`.
+  * Field lain di luar `channel`, `customerName`, `items`, `menuItemId`, `quantity`, `note`, `optionChoiceIds` ditolak.
 * **Response (`201 Created`):**
   ```json
   {
@@ -151,18 +163,52 @@ Dokumen ini mendefinisikan kontrak REST API untuk lini produk WarungKu. Semua en
     "status": "NEW",
     "channel": "TAKEAWAY",
     "customerName": "Budi",
+    "cancelReason": null,
     "total": 47000,
-    "createdAt": "2026-12-12T10:00:00Z"
+    "items": [
+      {
+        "id": 901,
+        "menuItemId": 12,
+        "menuItemName": "Nasi Goreng Spesial",
+        "quantity": 2,
+        "unitPrice": 21000,
+        "note": "tanpa bawang"
+      },
+      {
+        "id": 902,
+        "menuItemId": 5,
+        "menuItemName": "Es Teh Manis",
+        "quantity": 1,
+        "unitPrice": 5000,
+        "note": null
+      }
+    ],
+    "createdAt": "2026-12-12T10:00:00.000Z",
+    "updatedAt": "2026-12-12T10:00:00.000Z"
   }
   ```
+* **Error:** `400 CHANNEL_NOT_AVAILABLE` (kanal tidak aktif pada produk), `400 VALIDATION_ERROR`, `400 ORDER_TOTAL_TOO_LARGE`, `404 MENU_ITEM_NOT_FOUND`, `409 MENU_ITEM_SOLD_OUT`.
 
 #### `PATCH /api/orders/{id}`
-* **Deskripsi:** Mengubah item pesanan selama status masih `NEW` (`FR-ORD-04`).
-* **Akses:** Kasir
+* **Deskripsi:** Mengganti seluruh item pesanan selama status masih `NEW` (`FR-ORD-04`). Total dihitung ulang di server dengan aturan yang sama seperti `POST`. Kode pesanan tidak berubah.
+* **Akses:** `CASHIER`
+* **Request Body:**
+  ```json
+  {
+    "items": [
+      { "menuItemId": 5, "quantity": 3, "note": "es sedikit" }
+    ]
+  }
+  ```
+* **Response (`200 OK`):** Objek pesanan terbaru (bentuk sama dengan respons `POST`).
+* **Error:** `404 ORDER_NOT_FOUND`, `409 ORDER_NOT_EDITABLE` (status bukan `NEW`), serta error validasi/item yang sama dengan `POST`.
 
 #### `POST /api/orders/{id}/status`
-* **Deskripsi:** Memajukan status pesanan (`NEW` $\rightarrow$ `PREPARING` $\rightarrow$ `READY` $\rightarrow$ `COMPLETED`) atau membatalkan pesanan dengan memberikan alasan (`FR-ORD-03`, `FR-KDS-02`, `FR-PAY-05`, `FR-PAY-06`).
-* **Akses:** Kasir, Staf Dapur
+* **Deskripsi:** Memajukan status pesanan secara berurutan `NEW` $\rightarrow$ `PREPARING` $\rightarrow$ `READY` $\rightarrow$ `COMPLETED`, atau membatalkan pesanan menjadi `CANCELLED` (`FR-ORD-03`, `FR-KDS-02`).
+  * Transisi yang diizinkan: `NEW → PREPARING`, `NEW → CANCELLED`, `PREPARING → READY`, `PREPARING → CANCELLED`, `READY → COMPLETED`. Status `COMPLETED`/`CANCELLED` bersifat final.
+  * `KITCHEN` hanya boleh mengirim `status` `PREPARING` atau `READY`.
+  * Pembatalan hanya boleh dilakukan `CASHIER`, dari status `NEW` atau `PREPARING`, dengan `cancelReason` teks tidak kosong. `cancelReason` harus `null`/tidak dikirim untuk transisi non-pembatalan.
+* **Akses:** `CASHIER`, `KITCHEN`
 * **Request Body:**
   ```json
   {
@@ -170,6 +216,15 @@ Dokumen ini mendefinisikan kontrak REST API untuk lini produk WarungKu. Semua en
     "cancelReason": null
   }
   ```
+  Contoh pembatalan:
+  ```json
+  {
+    "status": "CANCELLED",
+    "cancelReason": "Pelanggan batal"
+  }
+  ```
+* **Response (`200 OK`):** Objek pesanan terbaru dengan `status` (dan `cancelReason` bila dibatalkan) yang sudah diperbarui.
+* **Error:** `400 VALIDATION_ERROR`, `403 FORBIDDEN` (peran/status yang tidak diizinkan untuk peran tersebut), `404 ORDER_NOT_FOUND`, `409 INVALID_STATUS_TRANSITION`.
 
 #### `GET, POST /api/tables` *(Fitur: Manajemen Meja)*
 * **Deskripsi:** Melihat daftar meja beserta status okupansinya (`FR-TBL-01`, `FR-TBL-02`).
@@ -238,4 +293,15 @@ Dokumen ini mendefinisikan kontrak REST API untuk lini produk WarungKu. Semua en
 
 #### `GET /api/events`
 * **Deskripsi:** Aliran Server-Sent Events (SSE) untuk menyampaikan perubahan status pesanan dan notifikasi pesanan mandiri baru secara *real-time* ke semua layar staf (kasir dan dapur) dalam waktu $<5$ detik (`NFR-02`).
-* **Akses:** Semua Staf
+* **Akses:** Semua Staf (`OWNER`, `CASHIER`, `KITCHEN`)
+* **Header Respons:** `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-cache`, `Connection: keep-alive`.
+* **Format Aliran:**
+  * Saat terhubung server mengirim komentar `: connected`.
+  * Setiap perubahan dikirim sebagai blok SSE:
+    ```text
+    event: order.status
+    data: {"type":"order.status","order":{...},"previousStatus":"NEW","emittedAt":"2026-12-12T10:01:00.000Z"}
+    ```
+  * Tipe event: `order.created` (pesanan baru), `order.updated` (item pesanan diubah), `order.status` (perubahan status; menyertakan `previousStatus`).
+  * Server mengirim komentar heartbeat `: ping` setiap 15 detik agar koneksi tidak diputus proxy.
+* **Error:** `401 UNAUTHENTICATED` bila token sesi tidak dikirim/tidak valid.

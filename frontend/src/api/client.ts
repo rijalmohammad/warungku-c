@@ -1,10 +1,13 @@
+export type Channel = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+export type OrderStatus = 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED';
+
 /** Tipe konfigurasi produk yang dikirim backend pada `GET /api/config`. */
 export interface ProductConfig {
   product: string;
   features: {
     menuCategories: boolean;
     itemOptions: boolean;
-    channels: Array<'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'>;
+    channels: Channel[];
     tableManagement: boolean;
     qrSelfOrder: boolean;
     kitchenDisplay: boolean;
@@ -62,6 +65,59 @@ export type MenuItemPatch = Partial<{
   photoUrl: string | null;
   soldOut: boolean;
 }>;
+
+export interface OrderItem {
+  id: number;
+  menuItemId: number;
+  menuItemName: string;
+  quantity: number;
+  unitPrice: number;
+  note: string | null;
+}
+
+export interface Order {
+  id: number;
+  code: string;
+  channel: Channel;
+  status: OrderStatus;
+  customerName: string | null;
+  cancelReason: string | null;
+  total: number;
+  items: OrderItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrderItemInput {
+  menuItemId: number;
+  quantity: number;
+  note: string | null;
+}
+
+export interface CreateOrderInput {
+  channel: Channel;
+  customerName: string | null;
+  items: OrderItemInput[];
+}
+
+export interface OrderStatusInput {
+  status: OrderStatus;
+  cancelReason?: string | null;
+}
+
+export interface OrderListQuery {
+  status?: OrderStatus;
+  date?: string;
+}
+
+export type OrderEventType = 'order.created' | 'order.updated' | 'order.status';
+
+export interface OrderEvent {
+  type: OrderEventType;
+  order: Order;
+  previousStatus?: OrderStatus;
+  emittedAt: string;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -175,6 +231,82 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
   return payload as T;
 }
 
+function dispatchSseBlock(block: string, onEvent: (event: OrderEvent) => void): void {
+  const dataLines: string[] = [];
+  for (const line of block.split('\n')) {
+    if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+  if (dataLines.length === 0) return;
+
+  try {
+    const parsed = JSON.parse(dataLines.join('\n')) as Partial<OrderEvent>;
+    const isKnownType =
+      parsed.type === 'order.created' ||
+      parsed.type === 'order.updated' ||
+      parsed.type === 'order.status';
+    if (isKnownType && parsed.order && typeof parsed.order.id === 'number') {
+      onEvent(parsed as OrderEvent);
+    }
+  } catch {
+    // Abaikan bingkai SSE yang rusak.
+  }
+}
+
+async function openEventStream(
+  signal: AbortSignal,
+  onOpen: () => void,
+  onEvent: (event: OrderEvent) => void,
+): Promise<void> {
+  const headers: Record<string, string> = { Accept: 'text/event-stream' };
+  const session = loadSession();
+  if (session) {
+    headers['Authorization'] = `Bearer ${session.token}`;
+  }
+
+  const response = await fetch(apiUrl('/api/events'), { headers, signal });
+  if (!response.ok) {
+    let code = 'UNKNOWN_ERROR';
+    let message = `Koneksi event gagal (status ${response.status}).`;
+    try {
+      const payload = (await response.json()) as { error?: unknown; message?: unknown };
+      if (typeof payload.error === 'string') code = payload.error;
+      if (typeof payload.message === 'string') message = payload.message;
+    } catch {
+      // Respons bukan JSON.
+    }
+    throw new ApiError(response.status, code, message);
+  }
+
+  const body = response.body;
+  if (!body) {
+    throw new Error('Aliran event tidak tersedia.');
+  }
+
+  onOpen();
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        dispatchSseBlock(block, onEvent);
+        boundary = buffer.indexOf('\n\n');
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export const api = {
   login(email: string, password: string): Promise<StoredSession> {
     return request<StoredSession>('/api/auth/login', {
@@ -197,5 +329,28 @@ export const api = {
   },
   deleteMenuItem(id: number): Promise<void> {
     return request<void>(`/api/menu-items/${id}`, { method: 'DELETE' });
+  },
+  fetchOrders(query: OrderListQuery = {}): Promise<Order[]> {
+    const params = new URLSearchParams();
+    if (query.status !== undefined) params.set('status', query.status);
+    if (query.date !== undefined) params.set('date', query.date);
+    const suffix = params.toString();
+    return request<Order[]>(`/api/orders${suffix ? `?${suffix}` : ''}`);
+  },
+  createOrder(input: CreateOrderInput): Promise<Order> {
+    return request<Order>('/api/orders', { method: 'POST', body: input });
+  },
+  updateOrderItems(id: number, items: OrderItemInput[]): Promise<Order> {
+    return request<Order>(`/api/orders/${id}`, { method: 'PATCH', body: { items } });
+  },
+  updateOrderStatus(id: number, input: OrderStatusInput): Promise<Order> {
+    return request<Order>(`/api/orders/${id}/status`, { method: 'POST', body: input });
+  },
+  subscribeEvents(
+    onEvent: (event: OrderEvent) => void,
+    signal: AbortSignal,
+    onOpen?: () => void,
+  ): Promise<void> {
+    return openEventStream(signal, onOpen ?? (() => undefined), onEvent);
   },
 };

@@ -10,11 +10,18 @@ import type { MenuItemRepository } from './core/menu/menu.repository.js';
 import { createMenuRoutes } from './core/menu/menu.routes.js';
 import { MenuService } from './core/menu/menu.service.js';
 import { HttpError } from './lib/http-error.js';
+import { createEventRoutes } from './core/events/event.routes.js';
+import { OrderEventBus } from './core/order/order.events.js';
+import { PrismaOrderRepository } from './core/order/prisma-order.repository.js';
+import type { OrderRepository } from './core/order/order.types.js';
+import { createOrderRoutes } from './core/order/order.routes.js';
+import { OrderService } from './core/order/order.service.js';
 import { createAuthenticate } from './middleware/authenticate.js';
 
 export interface AppRepositories {
   staff: StaffRepository;
   menuItems: MenuItemRepository;
+  orders: OrderRepository;
 }
 
 export interface AppOptions {
@@ -23,6 +30,8 @@ export interface AppOptions {
   startedAt?: Date;
   /** Repositori kustom (dipakai pengujian); default memakai Prisma. */
   repositories?: Partial<AppRepositories>;
+  /** Bus event kustom untuk pengujian aliran SSE. */
+  orderEvents?: OrderEventBus;
   /**
    * Origin frontend yang diizinkan mengakses API (CORS).
    * `'*'` mencerminkan origin peminta. Default dibaca dari env `CORS_ORIGINS`.
@@ -55,12 +64,16 @@ export function createApp({
   startedAt = new Date(),
   repositories,
   allowedOrigins,
+  orderEvents,
 }: AppOptions): Express {
   const app = express();
   const staffRepository = repositories?.staff ?? new PrismaStaffRepository();
   const menuItemRepository = repositories?.menuItems ?? new PrismaMenuItemRepository();
+  const orderRepository = repositories?.orders ?? new PrismaOrderRepository();
   const authService = new AuthService(staffRepository);
   const menuService = new MenuService(menuItemRepository);
+  const eventBus = orderEvents ?? new OrderEventBus();
+  const orderService = new OrderService(orderRepository, menuItemRepository, config, eventBus);
   const authenticate = createAuthenticate();
   const corsOrigins = allowedOrigins ?? parseAllowedOrigins(process.env.CORS_ORIGINS);
 
@@ -85,6 +98,8 @@ export function createApp({
   });
 
   app.use('/api/menu-items', createMenuRoutes(menuService, authenticate));
+  app.use('/api/orders', createOrderRoutes(orderService, authenticate));
+  app.use('/api/events', createEventRoutes(eventBus, authenticate));
 
   app.use((req: Request, res: Response) => {
     res.status(404).json({

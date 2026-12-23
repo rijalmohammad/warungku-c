@@ -41,15 +41,17 @@ warungku-c/
 │   ├── server.ts                 # Bootstrap + validasi konfigurasi saat startup
 │   ├── core/
 │   │   ├── auth/                 # Login, token sesi, password, repositori staf
-│   │   └── menu/                 # CRUD + status habis item menu
+│   │   ├── menu/                 # CRUD + status habis item menu
+│   │   ├── order/                # Pesanan, kode harian, status, total server
+│   │   └── events/               # SSE GET /api/events (real-time)
 │   ├── middleware/               # authenticate, RBAC (requireRoles), asyncHandler
 │   └── lib/                      # Prisma singleton, HttpError
 ├── frontend/
 │   └── src/
-│       ├── api/client.ts         # Klien API + penyimpanan sesi
-│       ├── screens/              # LoginScreen, MenuScreen
-│       └── App.tsx               # Routing sesi & header staf
-├── tests/                        # Vitest (auth, menu, config, skema)
+│       ├── api/client.ts         # Klien API, sesi, langganan SSE
+│       ├── screens/              # LoginScreen, MenuScreen, OrdersScreen
+│       └── App.tsx               # Routing sesi, tab Pesanan/Menu, header staf
+├── tests/                        # Vitest (auth, menu, order, events, config, skema)
 ├── scripts/docker-entrypoint.sh
 ├── Dockerfile
 └── docker-compose.yml
@@ -94,7 +96,7 @@ Kata sandi default: `warungku123` (dapat diubah lewat `SEED_PASSWORD`).
 | `kasir@warungku.com` | `CASHIER` (Kasir) |
 | `dapur@warungku.com` | `KITCHEN` (Dapur) |
 
-## Endpoint Fase 2
+## Endpoint Tersedia
 
 | Endpoint | Akses | Keterangan |
 | --- | --- | --- |
@@ -105,8 +107,20 @@ Kata sandi default: `warungku123` (dapat diubah lewat `SEED_PASSWORD`).
 | `POST /api/menu-items` | `OWNER` | Tambah item menu |
 | `PATCH /api/menu-items/{id}` | `OWNER`, `CASHIER`* | Ubah item menu |
 | `DELETE /api/menu-items/{id}` | `OWNER` | Hapus item menu (409 bila dipakai pesanan) |
+| `GET /api/orders` | `OWNER`, `CASHIER` | Daftar pesanan; filter `?status=` dan `?date=YYYY-MM-DD` |
+| `POST /api/orders` | `OWNER`, `CASHIER` | Buat pesanan; kanal harus aktif, total dihitung server, kode harian `A-001`… |
+| `PATCH /api/orders/{id}` | `CASHIER` | Ganti item pesanan selama status `NEW` |
+| `POST /api/orders/{id}/status` | `CASHIER`, `KITCHEN` | Alur `NEW → PREPARING → READY → COMPLETED` atau `CANCELLED` + alasan |
+| `GET /api/events` | Semua staf | SSE real-time (`order.created`, `order.updated`, `order.status`) |
 
 \* Kasir hanya boleh mengirim field `soldOut` (tandai habis/tersedia); field lain ditolak `403 FORBIDDEN`.
+
+Catatan pesanan:
+
+- Total selalu dihitung ulang di server dari harga katalog; klien tidak mengirim harga/total (`NFR-08`).
+- Kode pesanan pendek berurutan per hari kalender UTC dan reset ke `A-001` pada hari berikutnya (`FR-ORD-02`); pembuatan bersamaan diserialisasi dengan advisory lock PostgreSQL.
+- `KITCHEN` hanya dapat memajukan `NEW → PREPARING` dan `PREPARING → READY`; pembatalan hanya oleh `CASHIER` dari status `NEW`/`PREPARING` dengan `cancelReason` wajib.
+- Item menu berstatus habis ditolak `409 MENU_ITEM_SOLD_OUT` (`FR-MENU-02`); opsi item (`optionChoiceIds`) baru didukung pada Fase 7.
 
 Autentikasi memakai header `Authorization: Bearer <token>`. Contoh cepat:
 
@@ -120,6 +134,14 @@ curl -s http://localhost:3000/api/menu-items -H "Authorization: Bearer $TOKEN"
 curl -s -X POST http://localhost:3000/api/menu-items \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"Nasi Goreng Spesial","price":25000}'
+
+# Contoh pesanan (item menu id 1 harus tersedia)
+curl -s -X POST http://localhost:3000/api/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"channel":"TAKEAWAY","customerName":"Budi","items":[{"menuItemId":1,"quantity":2,"note":"tanpa bawang"}]}'
+
+# Dengarkan event real-time (SSE)
+curl -N http://localhost:3000/api/events -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Frontend & Backend Dideploy Terpisah
@@ -226,3 +248,13 @@ Di production, `SESSION_SECRET` wajib diisi; tanpa itu penerbitan token akan gag
 - [x] Seed outlet + 3 akun staf demo
 - [x] UI login dan manajemen menu responsif per peran
 - [x] Pengujian unit/API autentikasi, RBAC, dan menu (79 test)
+
+### Fase 3 — Sistem Pemesanan & Alur Status Real-Time (selesai)
+
+- [x] `GET/POST /api/orders` dengan validasi kanal aktif dan total dihitung server (`FR-ORD-01`, `NFR-08`)
+- [x] Generator kode pendek harian yang reset tiap hari, aman untuk pembuatan bersamaan (`FR-ORD-02`)
+- [x] `PATCH /api/orders/{id}` untuk mengubah item selama status `NEW` (`FR-ORD-04`)
+- [x] `POST /api/orders/{id}/status` dengan transisi berurutan dan pembatalan beralasan (`FR-ORD-03`)
+- [x] `GET /api/events` (SSE) menyiarkan perubahan pesanan ke semua layar staf (`NFR-02`)
+- [x] UI pesanan (buat/ubah item, filter, aksi status, pembatalan) + papan dapur real-time
+- [x] Pengujian API total server, validasi, kode harian, status/RBAC, dan SSE (total 116 test)

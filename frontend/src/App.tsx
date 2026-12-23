@@ -11,6 +11,9 @@ import {
 } from './api/client';
 import { LoginScreen } from './screens/LoginScreen';
 import { MenuScreen } from './screens/MenuScreen';
+import { OrdersScreen } from './screens/OrdersScreen';
+
+type ActiveTab = 'orders' | 'menu';
 
 type AppState =
   | { status: 'restoring' }
@@ -26,6 +29,7 @@ const ROLE_LABELS: Record<Role, string> = {
 
 export function App() {
   const [state, setState] = useState<AppState>({ status: 'restoring' });
+  const [tab, setTab] = useState<ActiveTab>('orders');
 
   useEffect(() => {
     let active = true;
@@ -71,6 +75,7 @@ export function App() {
 
   const handleLogout = useCallback((): void => {
     clearSession();
+    setTab('orders');
     setState({ status: 'unauthenticated' });
   }, []);
 
@@ -144,8 +149,40 @@ export function App() {
         </div>
       </header>
 
+      <div className="border-b border-slate-200 bg-white">
+        <nav
+          aria-label="Navigasi utama"
+          className="mx-auto flex max-w-5xl gap-1 px-4"
+        >
+          {(
+            [
+              { id: 'orders' as const, label: 'Pesanan' },
+              { id: 'menu' as const, label: 'Menu' },
+            ]
+          ).map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              onClick={() => setTab(entry.id)}
+              aria-current={tab === entry.id ? 'page' : undefined}
+              className={
+                tab === entry.id
+                  ? 'border-b-2 border-emerald-600 px-4 py-3 text-sm font-semibold text-emerald-700'
+                  : 'border-b-2 border-transparent px-4 py-3 text-sm font-medium text-slate-500 hover:text-slate-800'
+              }
+            >
+              {entry.label}
+            </button>
+          ))}
+        </nav>
+      </div>
+
       <main className="mx-auto max-w-5xl px-4 py-8">
-        <MenuScreen staff={staff} onUnauthorized={handleLogout} />
+        {tab === 'orders' ? (
+          <OrdersScreen staff={staff} config={config} onUnauthorized={handleLogout} />
+        ) : (
+          <MenuScreen staff={staff} onUnauthorized={handleLogout} />
+        )}
       </main>
     </div>
   );
