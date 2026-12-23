@@ -99,7 +99,10 @@ export function createApp({
 
   app.use('/api/menu-items', createMenuRoutes(menuService, authenticate));
   app.use('/api/orders', createOrderRoutes(orderService, authenticate));
-  app.use('/api/events', createEventRoutes(eventBus, authenticate));
+  app.use(
+    '/api/events',
+    createEventRoutes(eventBus, () => orderService.listActive(), authenticate),
+  );
 
   app.use((req: Request, res: Response) => {
     res.status(404).json({

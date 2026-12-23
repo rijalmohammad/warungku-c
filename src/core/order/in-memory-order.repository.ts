@@ -45,6 +45,10 @@ export class InMemoryOrderRepository implements OrderRepository {
   async list(filter: OrderListFilter = {}): Promise<OrderRecord[]> {
     return [...this.orders.values()]
       .filter((order) => filter.status === undefined || order.status === filter.status)
+      .filter(
+        (order) =>
+          filter.statuses === undefined || filter.statuses.includes(order.status),
+      )
       .filter((order) => filter.dateStart === undefined || order.createdAt >= filter.dateStart)
       .filter((order) => filter.dateEnd === undefined || order.createdAt < filter.dateEnd)
       .sort(

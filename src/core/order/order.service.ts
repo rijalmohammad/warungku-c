@@ -3,6 +3,7 @@ import { HttpError } from '../../lib/http-error.js';
 import type { SessionStaff } from '../auth/token.js';
 import type { MenuItemRepository } from '../menu/menu.repository.js';
 import type { OrderEventBus } from './order.events.js';
+import { ACTIVE_ORDER_STATUSES } from './order.types.js';
 import type {
   CreateOrderItemData,
   OrderListFilter,
@@ -54,6 +55,11 @@ export class OrderService {
 
   list(filter: OrderListFilter = {}): Promise<OrderRecord[]> {
     return this.repository.list(filter);
+  }
+
+  /** Antrean pesanan aktif (NEW, PREPARING, READY) untuk snapshot SSE. */
+  listActive(): Promise<OrderRecord[]> {
+    return this.repository.list({ statuses: ACTIVE_ORDER_STATUSES });
   }
 
   async create(request: CreateOrderRequest): Promise<OrderRecord> {

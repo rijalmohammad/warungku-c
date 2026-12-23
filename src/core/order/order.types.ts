@@ -10,6 +10,9 @@ export const ORDER_STATUSES = [
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+/** Status yang masih berjalan dan ditampilkan pada antrean aktif (Papan Dapur). */
+export const ACTIVE_ORDER_STATUSES = ['NEW', 'PREPARING', 'READY'] as const;
+
 export interface OrderItemRecord {
   id: number;
   menuItemId: number;
@@ -57,6 +60,7 @@ export interface CreateOrderData {
 
 export interface OrderListFilter {
   status?: OrderStatus;
+  statuses?: readonly OrderStatus[];
   dateStart?: Date;
   dateEnd?: Date;
 }

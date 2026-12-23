@@ -119,6 +119,14 @@ export interface OrderEvent {
   emittedAt: string;
 }
 
+export interface OrderSnapshotEvent {
+  type: 'order.snapshot';
+  orders: Order[];
+  emittedAt: string;
+}
+
+export type OrderStreamEvent = OrderEvent | OrderSnapshotEvent;
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -231,7 +239,20 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
   return payload as T;
 }
 
-function dispatchSseBlock(block: string, onEvent: (event: OrderEvent) => void): void {
+function isOrderPayload(value: unknown): value is Order {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { id?: unknown; code?: unknown; items?: unknown };
+  return (
+    typeof candidate.id === 'number' &&
+    typeof candidate.code === 'string' &&
+    Array.isArray(candidate.items)
+  );
+}
+
+function dispatchSseBlock(
+  block: string,
+  onEvent: (event: OrderStreamEvent) => void,
+): void {
   const dataLines: string[] = [];
   for (const line of block.split('\n')) {
     if (line.startsWith('data:')) {
@@ -241,12 +262,27 @@ function dispatchSseBlock(block: string, onEvent: (event: OrderEvent) => void): 
   if (dataLines.length === 0) return;
 
   try {
-    const parsed = JSON.parse(dataLines.join('\n')) as Partial<OrderEvent>;
+    const parsed = JSON.parse(dataLines.join('\n')) as {
+      type?: unknown;
+      order?: unknown;
+      orders?: unknown;
+      emittedAt?: unknown;
+    };
+    if (parsed.type === 'order.snapshot' && Array.isArray(parsed.orders)) {
+      if (parsed.orders.every(isOrderPayload)) {
+        onEvent({
+          type: 'order.snapshot',
+          orders: parsed.orders,
+          emittedAt: typeof parsed.emittedAt === 'string' ? parsed.emittedAt : '',
+        });
+      }
+      return;
+    }
     const isKnownType =
       parsed.type === 'order.created' ||
       parsed.type === 'order.updated' ||
       parsed.type === 'order.status';
-    if (isKnownType && parsed.order && typeof parsed.order.id === 'number') {
+    if (isKnownType && isOrderPayload(parsed.order)) {
       onEvent(parsed as OrderEvent);
     }
   } catch {
@@ -257,7 +293,7 @@ function dispatchSseBlock(block: string, onEvent: (event: OrderEvent) => void): 
 async function openEventStream(
   signal: AbortSignal,
   onOpen: () => void,
-  onEvent: (event: OrderEvent) => void,
+  onEvent: (event: OrderStreamEvent) => void,
 ): Promise<void> {
   const headers: Record<string, string> = { Accept: 'text/event-stream' };
   const session = loadSession();
@@ -347,7 +383,7 @@ export const api = {
     return request<Order>(`/api/orders/${id}/status`, { method: 'POST', body: input });
   },
   subscribeEvents(
-    onEvent: (event: OrderEvent) => void,
+    onEvent: (event: OrderStreamEvent) => void,
     signal: AbortSignal,
     onOpen?: () => void,
   ): Promise<void> {

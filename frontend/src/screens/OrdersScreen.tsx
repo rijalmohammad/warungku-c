@@ -12,9 +12,9 @@ import {
   type Channel,
   type MenuItem,
   type Order,
-  type OrderEvent,
   type OrderItemInput,
   type OrderStatus,
+  type OrderStreamEvent,
   type ProductConfig,
   type Staff,
 } from '../api/client';
@@ -55,6 +55,12 @@ const CHANNEL_LABELS: Record<Channel, string> = {
   TAKEAWAY: 'Bawa Pulang',
   DELIVERY: 'Pesan Antar',
 };
+
+const ACTIVE_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
+  'NEW',
+  'PREPARING',
+  'READY',
+]);
 
 const rupiah = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -475,16 +481,31 @@ export function OrdersScreen({ staff, config, onUnauthorized }: OrdersScreenProp
     let closed = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-    function handleEvent(event: OrderEvent): void {
-      // Staf dapur tidak memuat daftar awal; hanya event real-time yang tampil.
+    function handleEvent(event: OrderStreamEvent): void {
+      if (event.type === 'order.snapshot') {
+        // Papan dapur memakai snapshot pesanan aktif saat SSE terhubung.
+        if (!canViewList) {
+          setOrders(
+            event.orders.filter(
+              (order) =>
+                ACTIVE_ORDER_STATUSES.has(order.status) &&
+                (statusFilter === '' || order.status === statusFilter),
+            ),
+          );
+        }
+        return;
+      }
+
+      const order = event.order;
       if (!canViewList) {
-        const matchesStatus = statusFilter === '' || event.order.status === statusFilter;
-        if (!matchesStatus) {
-          setOrders((current) => current.filter((entry) => entry.id !== event.order.id));
+        const matchesStatus = statusFilter === '' || order.status === statusFilter;
+        if (!ACTIVE_ORDER_STATUSES.has(order.status) || !matchesStatus) {
+          // Pesanan selesai/dibatalkan (atau beda filter) keluar dari antrean dapur.
+          setOrders((current) => current.filter((entry) => entry.id !== order.id));
           return;
         }
       }
-      setOrders((current) => upsertOrder(current, event.order));
+      setOrders((current) => upsertOrder(current, order));
     }
 
     async function connect(): Promise<void> {
@@ -599,7 +620,7 @@ export function OrdersScreen({ staff, config, onUnauthorized }: OrdersScreenProp
   }, [canViewList, orders, statusFilter]);
 
   const subtitle = isKitchen
-    ? 'Papan dapur menerima pesanan baru secara real-time dan dapat memajukan status ke Disiapkan lalu Siap.'
+    ? 'Papan dapur menampilkan antrean pesanan aktif (Baru, Disiapkan, Siap) secara real-time dan dapat memajukan status ke Disiapkan lalu Siap.'
     : isCashier
       ? 'Buat pesanan, ubah item selama status Baru, dan majukan atau batalkan pesanan.'
       : 'Pantau pesanan dan buat pesanan baru. Perubahan status dikelola kasir atau staf dapur.';
@@ -726,7 +747,7 @@ export function OrdersScreen({ staff, config, onUnauthorized }: OrdersScreenProp
         ) : visibleOrders.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
             <p className="text-sm font-medium text-slate-700">
-              {isKitchen ? 'Belum ada pesanan masuk pada sesi ini.' : 'Belum ada pesanan.'}
+              {isKitchen ? 'Belum ada pesanan aktif di antrean.' : 'Belum ada pesanan.'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
               {canCreate

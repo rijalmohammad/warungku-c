@@ -63,6 +63,9 @@ export class PrismaOrderRepository implements OrderRepository {
     if (filter.status !== undefined) {
       where.status = filter.status;
     }
+    if (filter.statuses !== undefined) {
+      where.status = { in: [...filter.statuses] };
+    }
     if (filter.dateStart !== undefined || filter.dateEnd !== undefined) {
       where.createdAt = {};
       if (filter.dateStart !== undefined) {
